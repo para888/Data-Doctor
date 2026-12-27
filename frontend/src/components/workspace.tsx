@@ -1,5 +1,4 @@
-
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Bell,
@@ -166,14 +165,14 @@ export function Workspace({ section }: { section: string }) {
 
           {section === 'dashboard' ? <Dashboard /> :
             section === 'upload' ? <UploadPanel /> :
-            section === 'explorer' ? <Explorer /> :
-            section === 'quality' ? <Quality /> :
-            section === 'cleaning' ? <Cleaning /> :
-            section === 'visualization' ? <Visualization /> :
-            section === 'ml' ? <MLPanel /> :
-            section === 'assistant' ? <Assistant /> :
-            section === 'reports' ? <Reports /> :
-            <SettingsPanel />}
+              section === 'explorer' ? <Explorer /> :
+                section === 'quality' ? <Quality /> :
+                  section === 'cleaning' ? <Cleaning /> :
+                    section === 'visualization' ? <Visualization /> :
+                      section === 'ml' ? <MLPanel /> :
+                        section === 'assistant' ? <Assistant /> :
+                          section === 'reports' ? <Reports /> :
+                            <SettingsPanel />}
 
           <footer className="workspace-footer">
             <span>DATADOCTOR / INTELLIGENCE IS A PROCESS.</span>
@@ -308,62 +307,525 @@ function Dashboard() {
     </>
   );
 }
-
 function UploadPanel() {
-  return (
-    <>
-      <section className="panel upload-panel">
-        <span className="upload-symbol"><Upload size={34} strokeWidth={1.2} /></span>
-        <h2>Your next discovery starts with data.</h2>
-        <p>Select a dataset to begin exploring and analyzing your data.</p>
-        <div className="format-tags"><span>CSV</span><span>XLSX</span><span>JSON</span></div>
-        <button className="button-primary" disabled>
-          <Upload size={17} /> Upload functionality pending
-        </button>
-        <small>Dataset upload integration will be connected to the analysis service.</small>
-      </section>
+  const [file, setFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [dragging, setDragging] = useState(false);
 
-      <section className="panel">
-        <div className="panel-heading"><h2>Dataset history</h2></div>
-        <EmptyState message="No upload history yet." />
-      </section>
-    </>
+  const API = "http://localhost:8000/api";
+
+  const selectFile = (selected: File | undefined) => {
+    if (!selected) return;
+
+    const allowed = [".csv", ".xlsx", ".xls", ".json"];
+    const extension = selected.name
+      .substring(selected.name.lastIndexOf("."))
+      .toLowerCase();
+
+    if (!allowed.includes(extension)) {
+      setMessage("Unsupported file format.");
+      return;
+    }
+
+    if (selected.size > 25 * 1024 * 1024) {
+      setMessage("Maximum upload size is 25 MB.");
+      return;
+    }
+
+    setFile(selected);
+    setMessage("");
+  };
+
+  const uploadFile = async () => {
+    if (!file) return;
+
+    setUploading(true);
+    setMessage("");
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const response = await fetch(`${API}/datasets/upload`, {
+        method: "POST",
+        body: formData,
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.detail || "Upload failed");
+      }
+
+      localStorage.setItem(
+        "active_dataset_id",
+        result.dataset_id
+      );
+
+      localStorage.setItem(
+        "active_dataset_name",
+        result.filename
+      );
+
+      setMessage("Upload successful. Opening Dataset Explorer...");
+
+      window.location.href = "/workspace/explorer";
+
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Unable to upload dataset."
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <section className="panel upload-panel">
+
+      <span className="upload-symbol">
+        <Upload size={34} strokeWidth={1.2} />
+      </span>
+
+      <span className="eyebrow">
+        DATADOCTOR / DATA INGESTION SYSTEM
+      </span>
+
+      <h2>Your next discovery starts with data.</h2>
+
+      <p>
+        Select a dataset from your computer to begin
+        exploring and analyzing your data.
+      </p>
+
+      <div
+        className={`upload-dropzone ${dragging ? "drag-active" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          selectFile(e.dataTransfer.files[0]);
+        }}
+      >
+
+        <Upload size={32} />
+
+        <h3>
+          {file ? file.name : "Drag and drop your dataset here"}
+        </h3>
+
+        <p>
+          {file
+            ? `${(file.size / 1024 / 1024).toFixed(2)} MB`
+            : "or browse files from your computer"}
+        </p>
+
+        <label className="button-primary upload-browse">
+          Browse Files
+
+          <input
+            type="file"
+            accept=".csv,.xlsx,.xls,.json"
+            hidden
+            onChange={(e) => selectFile(e.target.files?.[0])}
+          />
+        </label>
+
+      </div>
+
+      <div className="format-tags">
+        <span>CSV</span>
+        <span>XLSX</span>
+        <span>XLS</span>
+        <span>JSON</span>
+      </div>
+
+      <div className="upload-actions">
+
+        <button
+          className="button-primary"
+          disabled={!file || uploading}
+          onClick={uploadFile}
+        >
+          {uploading ? "Uploading..." : "Upload Dataset"}
+
+          <ArrowRight size={17} />
+        </button>
+
+        {file && (
+          <button
+            className="text-button"
+            onClick={() => {
+              setFile(null);
+              setMessage("");
+            }}
+          >
+            Remove file
+          </button>
+        )}
+
+      </div>
+
+      {message && (
+        <p className="upload-message" role="status">
+          {message}
+        </p>
+      )}
+
+      <small>
+        Maximum file size: 25 MB · Original file preserved
+      </small>
+
+    </section>
   );
 }
-
 function Explorer() {
+
+  const API = "http://localhost:8000/api";
+
+  const [datasetId, setDatasetId] = useState(
+    localStorage.getItem("active_dataset_id") || ""
+  );
+
+  const [data, setData] = useState<any>(null);
+
+  const [page, setPage] = useState(1);
+
+  const [loading, setLoading] = useState(false);
+
+  const [error, setError] = useState("");
+
+  const pageSize = 50;
+
+  useEffect(() => {
+
+    if (!datasetId) {
+      setData(null);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function fetchDataset() {
+
+      setLoading(true);
+      setError("");
+
+      try {
+
+        const response = await fetch(
+          `${API}/datasets/${datasetId}/rows?page=${page}&page_size=${pageSize}`,
+          { signal: controller.signal }
+        );
+
+        if (!response.ok) {
+          throw new Error("Unable to retrieve dataset");
+        }
+
+        const result = await response.json();
+
+        setData(result);
+
+      } catch (err: any) {
+
+        if (err.name !== "AbortError") {
+          setError(err.message);
+        }
+
+      } finally {
+
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+
+      }
+    }
+
+    fetchDataset();
+
+    return () => controller.abort();
+
+  }, [datasetId, page]);
+
+  if (!datasetId) {
+
+    return (
+      <section className="panel dataset-empty">
+
+        <Database size={40} />
+
+        <h2>No dataset loaded</h2>
+
+        <p>
+          Upload a dataset to begin exploring its records.
+        </p>
+
+        <Link
+          to="/workspace/$section"
+          params={{ section: "upload" }}
+          className="button-primary"
+        >
+          Upload Dataset
+          <ArrowRight size={16} />
+        </Link>
+
+      </section>
+    );
+
+  }
+
+  if (error) {
+
+    return (
+      <section className="panel">
+
+        <h2>Dataset retrieval failed</h2>
+
+        <p>{error}</p>
+
+        <button
+          className="button-primary"
+          onClick={() => setPage(page)}
+        >
+          Retry
+        </button>
+
+      </section>
+    );
+
+  }
+
+  if (loading && !data) {
+    return <section className="panel">Loading dataset...</section>;
+  }
+
+  if (!data) return null;
+
   return (
-    <>
-      <div className="dataset-toolbar">
-        <label>Dataset
-          <select aria-label="Select dataset" disabled>
-            <option>No dataset selected</option>
-          </select>
-        </label>
-        <span className="badge">No dataset loaded</span>
-      </div>
+
+    <div className="explorer-interface">
+
+      {/* HEADER */}
+
+      <section className="explorer-heading">
+
+        <div>
+
+          <span className="eyebrow">
+            DATADOCTOR / INTELLIGENCE SYSTEM
+          </span>
+
+          <h2>Dataset Explorer</h2>
+
+          <p>
+            Complete dataset inspection and intelligence.
+          </p>
+
+        </div>
+
+        <span className="badge">
+          ORIGINAL DATA PRESERVED
+        </span>
+
+      </section>
+
+
+      {/* METRICS */}
 
       <div className="metric-grid three-metrics">
-        {['Total rows', 'Columns', 'Quality score'].map(label => (
-          <div className="metric-card" key={label}>
-            <div>{label}</div><strong>—</strong><p>Awaiting dataset</p>
-          </div>
-        ))}
+
+        <div className="metric-card">
+          <div>Total Records</div>
+          <strong>{data.total_rows.toLocaleString()}</strong>
+          <p>Complete dataset</p>
+        </div>
+
+        <div className="metric-card">
+          <div>Total Columns</div>
+          <strong>{data.total_columns}</strong>
+          <p>Available attributes</p>
+        </div>
+
+        <div className="metric-card">
+          <div>Current Page</div>
+          <strong>{data.page}/{data.total_pages}</strong>
+          <p>{data.returned_rows} records displayed</p>
+        </div>
+
       </div>
 
-      <section className="panel">
-        <div className="panel-heading">
-          <div><h2>Dataset preview</h2><p>Your actual dataset records will appear here.</p></div>
-        </div>
-        <EmptyState message="No dataset loaded. Upload a dataset to preview records." />
-      </section>
+
+      {/* DATA TABLE */}
 
       <section className="panel">
-        <div className="panel-heading"><h2>Column intelligence</h2></div>
-        <EmptyState message="Column information will appear after dataset analysis." />
+
+        <div className="panel-heading">
+
+          <div>
+
+            <h2>Complete Dataset Records</h2>
+
+            <p>
+              {data.filename} · Actual uploaded records
+            </p>
+
+          </div>
+
+          <span className="badge">
+            LIVE DATA
+          </span>
+
+        </div>
+
+        <div className="explorer-table-scroll">
+
+          <table className="explorer-table">
+
+            <thead>
+
+              <tr>
+
+                <th>ROW</th>
+
+                {data.columns.map((column: any) => (
+
+                  <th key={column.name}>
+                    {column.name}
+                  </th>
+
+                ))}
+
+              </tr>
+
+            </thead>
+
+            <tbody>
+
+              {data.records.map((record: any, index: number) => (
+
+                <tr key={`${page}-${index}`}>
+
+                  <td>
+                    {(page - 1) * pageSize + index + 1}
+                  </td>
+
+                  {data.columns.map((column: any) => (
+
+                    <td key={column.name}>
+
+                      {record[column.name] === null
+                        ? <span className="null-value">NULL</span>
+                        : String(record[column.name])}
+
+                    </td>
+
+                  ))}
+
+                </tr>
+
+              ))}
+
+            </tbody>
+
+          </table>
+
+        </div>
+
+
+        {/* PAGINATION */}
+
+        <div className="explorer-pagination">
+
+          <span>
+            Showing {
+              data.total_rows === 0
+                ? 0
+                : (page - 1) * pageSize + 1
+            } – {
+              Math.min(page * pageSize, data.total_rows)
+            } of {data.total_rows.toLocaleString()} records
+          </span>
+
+          <div>
+
+            <button
+              disabled={page <= 1 || loading}
+              onClick={() => setPage(p => p - 1)}
+            >
+              <ChevronLeft size={17} />
+            </button>
+
+            <span>{page} / {data.total_pages}</span>
+
+            <button
+              disabled={page >= data.total_pages || loading}
+              onClick={() => setPage(p => p + 1)}
+            >
+              <ChevronRight size={17} />
+            </button>
+
+          </div>
+
+        </div>
+
       </section>
-    </>
+
+
+      {/* COLUMN INTELLIGENCE */}
+
+      <section className="panel">
+
+        <div className="panel-heading">
+
+          <div>
+
+            <h2>Column Intelligence</h2>
+
+            <p>
+              Structure and completeness of every column.
+            </p>
+
+          </div>
+
+        </div>
+
+        <div className="column-summary">
+
+          {data.columns.map((column: any) => (
+
+            <div key={column.name}>
+
+              <Database size={17} />
+
+              <strong>{column.name}</strong>
+
+              <span>{column.data_type}</span>
+
+              <p>
+                {column.null_count.toLocaleString()} missing values
+                <br />
+                {column.unique_count.toLocaleString()} unique values
+              </p>
+
+            </div>
+
+          ))}
+
+        </div>
+
+      </section>
+
+    </div>
+
   );
+
 }
 
 function Quality() {
